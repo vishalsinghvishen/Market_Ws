@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Market Data Feed</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Courier New', monospace;
+    padding: 24px;
+  }
+  h1 { color: #58a6ff; margin-bottom: 16px; font-size: 1.4rem; letter-spacing: 2px; }
+  .controls { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+  input {
+    background: #161b22; border: 1px solid #30363d; color: #e6edf3;
+    padding: 8px 12px; border-radius: 6px; font-family: inherit; font-size: 0.9rem;
+    width: 200px;
+  }
+  button {
+    background: #238636; color: #fff; border: none; padding: 8px 16px;
+    border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 0.9rem;
+    transition: background 0.2s;
+  }
+  button:hover { background: #2ea043; }
+  button.red { background: #da3633; }
+  button.red:hover { background: #f85149; }
+  #status { font-size: 0.8rem; color: #8b949e; margin-bottom: 16px; }
+  #status span { color: #3fb950; font-weight: bold; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th {
+    background: #161b22; color: #8b949e; padding: 10px 14px;
+    text-align: right; border-bottom: 1px solid #30363d; letter-spacing: 1px;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 9px 14px; text-align: right;
+    border-bottom: 1px solid #21262d; transition: background 0.3s;
+  }
+  td:first-child { text-align: left; color: #79c0ff; font-weight: bold; }
+  tr:hover td { background: #161b22; }
+  .up { color: #3fb950; }
+  .down { color: #f85149; }
+  .log { margin-top: 20px; background: #161b22; border: 1px solid #30363d;
+    border-radius: 6px; padding: 12px; max-height: 160px; overflow-y: auto; font-size: 0.78rem; color: #8b949e; }
+</style>
+</head>
+<body>
+<h1>⚡ LIVE MARKET FEED</h1>
+<div id="status">WebSocket: <span id="ws-status">Disconnected</span></div>
+
+<div class="controls">
+  <input id="tokenInput" placeholder="e.g. NSECM3787" value="NSECM3787" />
+  <button onclick="subscribe()">Add Ticker</button>
+  <button class="red" onclick="unsubscribe()">Remove Ticker</button>
+  <button onclick="connectWS()">Connect</button>
+  <button class="red" onclick="disconnectWS()">Disconnect</button>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>TOKEN</th><th>LTP</th><th>CHANGE</th><th>CHG%</th>
+      <th>LTQ</th><th>HIGH</th><th>LOW</th><th>OPEN</th><th>CLOSE</th>
+    </tr>
+  </thead>
+  <tbody id="tickerBody"></tbody>
+</table>
+
+<div class="log" id="log"></div>
+
+<script>
+  let ws = null;
+  const rows = {};
+
+  function log(msg) {
+    const div = document.getElementById('log');
+    div.innerHTML = `<div>${new Date().toLocaleTimeString()} — ${msg}</div>` + div.innerHTML;
+  }
+
+  function connectWS() {
+    if (ws) ws.close();
+    ws = new WebSocket('ws://localhost:8000/ws/market-data/');
+    ws.onopen = () => { document.getElementById('ws-status').textContent = 'Connected'; log('Connected to server'); };
+    ws.onclose = () => { document.getElementById('ws-status').textContent = 'Disconnected'; log('Disconnected'); };
+    ws.onerror = (e) => log('Error: ' + e.message);
+    ws.onmessage = (e) => {
+      const d = JSON.parse(e.data);
+      if (d.LTP !== undefined) updateRow(d);
+      else log(JSON.stringify(d));
+    };
+  }
+
+  function disconnectWS() { if (ws) ws.close(); }
+
+  function subscribe() {
+    const token = document.getElementById('tokenInput').value.trim();
+    if (!ws || ws.readyState !== 1) { log('Not connected!'); return; }
+    ws.send(JSON.stringify({ event: 'addTicker', token }));
+  }
+
+  function unsubscribe() {
+    const token = document.getElementById('tokenInput').value.trim();
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ event: 'removeTicker', token }));
+  }
+
+  function updateRow(d) {
+    const cls = d.Change >= 0 ? 'up' : 'down';
+    const sign = d.Change >= 0 ? '+' : '';
+    const html = `
+      <td>${d.token}</td>
+      <td>${d.LTP.toFixed(2)}</td>
+      <td class="${cls}">${sign}${d.Change.toFixed(2)}</td>
+      <td class="${cls}">${sign}${d.percentageChange.toFixed(2)}%</td>
+      <td>${d.LTQ}</td>
+      <td>${d.High.toFixed(2)}</td>
+      <td>${d.Low.toFixed(2)}</td>
+      <td>${d.Open.toFixed(2)}</td>
+      <td>${d.Close.toFixed(2)}</td>`;
+    if (!rows[d.token]) {
+      const tr = document.createElement('tr');
+      tr.id = 'row-' + d.token;
+      document.getElementById('tickerBody').appendChild(tr);
+      rows[d.token] = tr;
+    }
+    rows[d.token].innerHTML = html;
+    rows[d.token].style.background = '#1c2128';
+    setTimeout(() => { rows[d.token].style.background = ''; }, 300);
+  }
+
+  // Auto-connect on load
+  connectWS();
+</script>
+</body>
+</html>
